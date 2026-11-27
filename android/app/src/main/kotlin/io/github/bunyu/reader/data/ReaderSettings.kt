@@ -1,6 +1,8 @@
 package io.github.bunyu.reader.data
 
 import android.content.Context
+import io.github.bunyu.reader.summary.Provider
+import io.github.bunyu.reader.summary.SummaryPlan
 import io.github.bunyu.reader.text.Dialect
 import io.github.bunyu.reader.text.PauseRules
 import io.github.bunyu.reader.text.VietnameseText
@@ -65,7 +67,19 @@ data class Settings(
     /** Language of the app's own words: "vi", "en", or empty to follow the phone. */
     val language: String = "",
     val appTheme: AppTheme = AppTheme.AUTO,
+    /** Length of a chapter summary, in percent of the chapter's words. */
+    val summaryPercent: Int = SummaryPlan.DEFAULT_PERCENT,
+    val summaryProvider: Provider = Provider.GEMINI,
+    /** The model per provider; blank uses the provider's default. */
+    val geminiModel: String = "",
+    val claudeModel: String = "",
+    /** The reader's own API keys. They stay in the app's private storage (backups are off) and go only to that provider. */
+    val geminiKey: String = "",
+    val claudeKey: String = "",
 ) {
+    fun summaryKey() = if (summaryProvider == Provider.CLAUDE) claudeKey else geminiKey
+    fun summaryModel() = summaryProvider.resolveModel(if (summaryProvider == Provider.CLAUDE) claudeModel else geminiModel)
+
     fun textRules() = VietnameseText(dialect, VietnameseText.parsePronunciations(pronunciations))
 }
 
@@ -100,6 +114,12 @@ class ReaderSettings(context: Context) {
         readyWhileReading = prefs.getBoolean("readyWhileReading", false),
         language = prefs.getString("language", "").orEmpty().takeIf { it in LANGUAGES }.orEmpty(),
         appTheme = runCatching { AppTheme.valueOf(prefs.getString("appTheme", null) ?: "AUTO") }.getOrDefault(AppTheme.AUTO),
+        summaryPercent = SummaryPlan.clampPercent(prefs.getInt("summaryPercent", SummaryPlan.DEFAULT_PERCENT)),
+        summaryProvider = Provider.parse(prefs.getString("summaryProvider", null)),
+        geminiModel = prefs.getString("geminiModel", "").orEmpty(),
+        claudeModel = prefs.getString("claudeModel", "").orEmpty(),
+        geminiKey = prefs.getString("geminiKey", "").orEmpty(),
+        claudeKey = prefs.getString("claudeKey", "").orEmpty(),
     )
 
     fun update(change: (Settings) -> Settings) {
@@ -129,6 +149,12 @@ class ReaderSettings(context: Context) {
             .putBoolean("readyWhileReading", next.readyWhileReading)
             .putString("language", next.language.takeIf { it in LANGUAGES }.orEmpty())
             .putString("appTheme", next.appTheme.name)
+            .putInt("summaryPercent", SummaryPlan.clampPercent(next.summaryPercent))
+            .putString("summaryProvider", next.summaryProvider.name)
+            .putString("geminiModel", next.geminiModel.trim())
+            .putString("claudeModel", next.claudeModel.trim())
+            .putString("geminiKey", next.geminiKey.trim())
+            .putString("claudeKey", next.claudeKey.trim())
             .apply()
         state.value = next
     }

@@ -164,6 +164,26 @@ that it reads offline.
 - **"Aa" settings:** light, sepia, dark or black pages; text size, typeface, line spacing, margins,
   justified text, brightness and keep the screen on.
 - **Bookmarks:** mark a place and return to it from the chapters list.
+- **Chapter buttons:** "Previous chapter" and "Next chapter" at the bottom of the page (they show with
+  the bars), and ⏮ ⏭ in the player.
+- **Chapter summary:** the summary button in the top bar shows a summary of the chapter being read,
+  written by Gemini or Claude with your own API key (Settings → Chapter summaries). A slider sets its
+  length as a share of the chapter's words, 5–60% (20% by default: a 4,000-word chapter gives about
+  800 words). When the answer misses the length by more than 20%, the app asks once more for a
+  rewrite and keeps the closer one; the result line shows the words and percentage reached. The
+  chapter buttons in the summary move the book along with it, so you can read a book by summaries
+  and stop at the chapter you want to read in full. Each summary is kept with the book, so going
+  back to it costs nothing. Only the chapter's text is sent, and only when you ask.
+- **Listen to summaries:** "Listen to summaries from this chapter" in the summary panel reads each
+  summary aloud with your voice (the chapter title, then the summary) and goes on to the next
+  chapter by itself, to the end of the book. While one summary plays, the next two are already
+  being written by the service and the next one spoken by the phone, so chapters follow each other
+  without a wait; only the first one takes a moment. The book pauses meanwhile and its page
+  follows the summaries, so stopping leaves you at the chapter last heard. The controls stay at
+  the bottom of the page, in the notification and on the lock screen; the chapter buttons jump
+  the summaries to another chapter, and playing the book itself stops them. A summary that
+  cannot be written (no connection, rate limit) is tried again a few times; if it still fails,
+  playback stops after the ready summaries and offers to try again.
 
 **Listening.** The headphone button in the top bar shows the player; it folds to one row with the
 arrow.

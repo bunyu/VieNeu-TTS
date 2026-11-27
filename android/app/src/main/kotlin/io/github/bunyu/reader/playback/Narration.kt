@@ -106,6 +106,9 @@ class Narration(private val context: Context, private val library: Library, priv
      * few passages are ready again, so the listener waits once instead of after every passage. -1 when not holding.
      */
     private var holdFrom = -1
+    /** Chapter summaries are being read aloud: the book neither plays nor generates, so the voice engine is theirs. */
+    var held = false
+        private set
 
     init {
         player.addListener(object : Player.Listener {
@@ -189,6 +192,7 @@ class Narration(private val context: Context, private val library: Library, priv
 
     fun play() {
         if (book == null) return
+        held = false
         mutable.value = mutable.value.copy(error = null, finished = false)
         // Nothing to play at this place yet: start over so the piece is made the quick way, part by part,
         // even if it was already being made whole for the cache.
@@ -202,6 +206,22 @@ class Narration(private val context: Context, private val library: Library, priv
     fun toggle() = if (player.playWhenReady) pause() else play()
 
     fun seekPiece(index: Int) { reload(index, play = player.playWhenReady) }
+
+    /** Pauses the book and stops it generating while summaries are read aloud ([on]), or lets it go on again. */
+    fun hold(on: Boolean) {
+        if (held == on) return
+        held = on
+        if (on) { player.playWhenReady = false; renderJob?.cancel(); renderJob = null; mutable.value = mutable.value.copy(rendering = false) }
+        else reload(position, play = false)
+    }
+    /** Moves the book's place to the start of [chapter] without playing, e.g. as the summaries heard move on. */
+    fun showChapter(chapter: Int) {
+        val opened = book ?: return
+        val start = opened.chapterStarts.getOrNull(chapter)?.takeIf { it < opened.pieces.size } ?: return
+        if (opened.pieces.getOrNull(position)?.chapter == chapter) return
+        reload(start, play = false)
+        scope.launch { library.savePosition(opened.book.id, chapter, start) }
+    }
     fun seekChapter(chapter: Int) { book?.let { reload(it.chapterStarts.getOrElse(chapter) { 0 }, play = player.playWhenReady) } }
     /** The reader scrolled to [index] while only reading: remember the place, so listening would start there. */
     fun readAt(index: Int) {
@@ -318,7 +338,7 @@ class Narration(private val context: Context, private val library: Library, priv
         earlyDir.listFiles()?.forEach { it.delete() }
         player.playWhenReady = play
         renderJob?.cancel()
-        renderJob = if (play || settings.value.listening || settings.value.readyWhileReading || mutable.value.preparingAll) scope.launch { renderLoop() } else null
+        renderJob = if (held && !play) null else if (play || settings.value.listening || settings.value.readyWhileReading || mutable.value.preparingAll) scope.launch { renderLoop() } else null
         publish()
     }
 

@@ -143,6 +143,9 @@ private fun ReaderContent(bookId: String, settings: Settings, onBack: () -> Unit
     var bookmarks by remember { mutableStateOf(emptyList<Bookmark>()) }
     LaunchedEffect(bookId) { narration.open(bookId); bookmarks = app.library.bookmarks(bookId) }
     val book = if (state.bookId == bookId) narration.current() else null
+    val summaryListening = app.summaryListening
+    val listen by summaryListening.state.collectAsState()
+    val summariesHere = listen.active && listen.bookId == bookId
     val listening = settings.listening
     // The player needs its buttons, so the bars only hide while reading.
     val showBars = bars || listening
@@ -159,6 +162,19 @@ private fun ReaderContent(bookId: String, settings: Settings, onBack: () -> Unit
         val open = book ?: return
         if (listening) narration.seekPiece(piece)
         else { scope.launch { list.scrollToItem(open.paragraphOf.getOrElse(piece) { 0 }) }; narration.readAt(piece) }
+    }
+    /** The chapter [delta] away from the one being read, skipping chapters without text; null at either end of the book. */
+    fun chapterAt(delta: Int): Int? {
+        val open = book ?: return null
+        var c = state.chapter + delta
+        while (c in open.book.chapters.indices) { if (open.chapterStarts[c] < open.pieces.size) return c; c += delta }
+        return null
+    }
+    fun goChapter(chapter: Int) {
+        val open = book ?: return
+        val start = open.chapterStarts.getOrNull(chapter)?.takeIf { it < open.pieces.size } ?: return
+        // Summaries playing: they go on from the chosen chapter (and move the book there themselves).
+        if (summariesHere) summaryListening.start(open, chapter) else jump(start)
     }
     fun saveBookmarks(next: List<Bookmark>) { bookmarks = next; scope.launch { app.library.saveBookmarks(bookId, next) } }
     fun toggleBookmark() {
@@ -218,6 +234,7 @@ private fun ReaderContent(bookId: String, settings: Settings, onBack: () -> Unit
                 },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back)) } },
                 actions = {
+                    IconButton(onClick = { dialog = "summary" }, enabled = book != null) { Icon(painterResource(R.drawable.ic_summary), stringResource(R.string.summary)) }
                     IconButton(onClick = { dialog = "contents" }) { Icon(Icons.AutoMirrored.Filled.List, stringResource(R.string.chapters)) }
                     IconButton(onClick = { toggleBookmark() }) {
                         if (here in marked) Icon(painterResource(R.drawable.ic_bookmark), stringResource(R.string.bookmark_remove), tint = MaterialTheme.colorScheme.primary)
@@ -230,6 +247,37 @@ private fun ReaderContent(bookId: String, settings: Settings, onBack: () -> Unit
                     }
                 },
             )
+        }
+
+        // Summaries heard: the page follows them to each new chapter.
+        if (book != null) LaunchedEffect(summariesHere, listen.chapter) {
+            if (!summariesHere || listening) return@LaunchedEffect
+            val start = book.chapterStarts.getOrNull(listen.chapter)?.takeIf { it < book.pieces.size } ?: return@LaunchedEffect
+            list.scrollToItem(book.paragraphOf.getOrElse(start) { 0 })
+        }
+        // Reading: the chapter buttons come and go with the top bar; the summaries' controls stay while they play.
+        if (book != null) Column(Modifier.align(Alignment.BottomCenter)) {
+            val chapterBar = showBars && !listening
+            if (summariesHere && dialog != "summary") Surface(color = MaterialTheme.colorScheme.secondaryContainer, tonalElevation = 3.dp,
+                modifier = Modifier.fillMaxWidth().clickable { dialog = "summary" }) {
+                SummaryPlayer(listen, onToggle = summaryListening::toggle, onStop = { summaryListening.stop() }, onRetry = summaryListening::retry,
+                    onSetup = { onSetup(if (listen.voiceError == "voice_missing") Tab.VOICES else Tab.SETTINGS) },
+                    modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 6.dp).then(if (chapterBar) Modifier else Modifier.navigationBarsPadding()))
+            }
+            AnimatedVisibility(chapterBar, enter = fadeIn(), exit = fadeOut()) {
+            Surface(color = MaterialTheme.colorScheme.surfaceContainer, tonalElevation = 3.dp) {
+                Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { chapterAt(-1)?.let(::goChapter) }, enabled = chapterAt(-1) != null) {
+                        Icon(painterResource(R.drawable.ic_chapter_previous), null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text(stringResource(R.string.chapter_previous), maxLines = 1)
+                    }
+                    Text(if (state.totalPieces > 0) progress(state, book) else "", Modifier.weight(1f), textAlign = TextAlign.Center, maxLines = 1,
+                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    TextButton(onClick = { chapterAt(1)?.let(::goChapter) }, enabled = chapterAt(1) != null) {
+                        Text(stringResource(R.string.chapter_next), maxLines = 1); Spacer(Modifier.width(4.dp)); Icon(painterResource(R.drawable.ic_chapter_next), null, Modifier.size(18.dp))
+                    }
+                }
+            }
+            }
         }
 
         if (listening) Surface(Modifier.align(Alignment.BottomCenter).onSizeChanged { player = it.height }, tonalElevation = 3.dp, color = MaterialTheme.colorScheme.surfaceContainer) {
@@ -251,11 +299,13 @@ private fun ReaderContent(bookId: String, settings: Settings, onBack: () -> Unit
                 if ((state.speed ?: 1f) < 1f && !settings.fast) TextButton(onClick = { app.settings.update { it.copy(fast = true) } }) { Text(stringResource(R.string.fast_suggest)) }
                 if (state.totalPieces > 0) LinearProgressIndicator(progress = { (state.piece + 1f) / state.totalPieces }, modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { chapterAt(-1)?.let(::goChapter) }, enabled = chapterAt(-1) != null) { Icon(painterResource(R.drawable.ic_chapter_previous), stringResource(R.string.chapter_previous)) }
                     IconButton(onClick = { narration.previous() }) { Icon(painterResource(R.drawable.ic_previous), stringResource(R.string.previous)) }
                     FilledIconButton(onClick = { narration.toggle() }, modifier = Modifier.size(64.dp), colors = IconButtonDefaults.filledIconButtonColors()) {
                         Icon(painterResource(if (state.playing) R.drawable.ic_pause else R.drawable.ic_play), stringResource(if (state.playing) R.string.pause else R.string.play), Modifier.size(36.dp))
                     }
                     IconButton(onClick = { narration.next() }) { Icon(painterResource(R.drawable.ic_next), stringResource(R.string.next)) }
+                    IconButton(onClick = { chapterAt(1)?.let(::goChapter) }, enabled = chapterAt(1) != null) { Icon(painterResource(R.drawable.ic_chapter_next), stringResource(R.string.chapter_next)) }
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     AssistChip(onClick = { dialog = "speed" }, label = { Text("%.2f×".format(settings.speed).replace(".00", "")) }, leadingIcon = { Icon(painterResource(R.drawable.ic_speed), null, Modifier.size(18.dp)) })
@@ -272,6 +322,12 @@ private fun ReaderContent(bookId: String, settings: Settings, onBack: () -> Unit
     }
 
     when (dialog) {
+        "summary" -> book?.let { open ->
+            val size = settings.fontSize
+            SummarySheet(open, state.chapter, settings,
+                MaterialTheme.typography.bodyLarge.copy(fontFamily = if (settings.serif) FontFamily.Serif else FontFamily.SansSerif, fontSize = (size - 1).sp, lineHeight = ((size - 1) * settings.lineSpacing).sp),
+                onChapter = ::goChapter, onSetup = { dialog = null; onSetup(Tab.SETTINGS) }) { dialog = null }
+        }
         "contents" -> book?.let { open -> ContentsDialog(open, state.chapter, bookmarks, { jump(it); dialog = null }, { gone -> saveBookmarks(bookmarks - gone) }) { dialog = null } }
         "appearance" -> AppearanceSheet(settings, app.settings) { dialog = null }
         "speed" -> SpeedDialog(settings.speed, { s -> app.settings.update { it.copy(speed = s) } }) { dialog = null }

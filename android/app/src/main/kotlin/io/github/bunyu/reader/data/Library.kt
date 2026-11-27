@@ -89,6 +89,8 @@ class Library(private val context: Context) {
         return File(root, id)
     }
     fun audioDir(id: String) = File(dir(id), "audio")
+    /** Chapter summaries kept with the book, so they go when the book does. */
+    fun summaryDir(id: String) = File(dir(id), "summaries")
 
     suspend fun refresh() = withContext(Dispatchers.IO) {
         mutex.withLock {

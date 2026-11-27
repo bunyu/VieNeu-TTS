@@ -31,7 +31,14 @@ android {
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     sourceSets["main"].jniLibs.srcDir(layout.buildDirectory.dir("generated/jniLibs"))
     sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/licences"))
-    packaging { jniLibs.useLegacyPackaging = false }
+    packaging {
+        jniLibs.useLegacyPackaging = false
+        // The Anthropic SDK and its Jackson libraries carry duplicate licence and module files.
+        resources {
+            excludes += setOf("META-INF/DEPENDENCIES", "META-INF/LICENSE*", "META-INF/NOTICE*", "META-INF/*.md", "META-INF/INDEX.LIST")
+            pickFirsts += setOf("META-INF/versions/9/OSGI-INF/MANIFEST.MF", "META-INF/versions/9/module-info.class")
+        }
+    }
 }
 // The release is for phones only: the x86_64 libraries serve emulators and make up 46 MB of the file.
 androidComponents { onVariants(selector().withBuildType("release")) { it.packaging.jniLibs.excludes.add("**/x86_64/**") } }
@@ -74,6 +81,9 @@ dependencies {
     implementation(libs.media)
     implementation(libs.media.session)
     implementation(libs.onnxruntime.android)
+    // Chapter summaries, with the reader's own Claude or Gemini key.
+    implementation(libs.anthropic)
+    implementation(libs.okhttp)
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
     implementation(libs.compose.foundation)

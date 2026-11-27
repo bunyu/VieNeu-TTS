@@ -19,6 +19,53 @@ what a developer needs: the state, how things work, what was checked and what wa
 
 Nothing is in progress.
 
+## Chapter summaries in Doc truyen (2026-11-27), not yet tried on the phone
+
+The user asked for a summary of the chapter being read, with a length set as a share of the
+chapter's words (for example 20%), buttons for the previous and next chapter, then for the
+summaries to be read aloud with the app's voice, chapter after chapter, written ahead so there is
+no wait between chapters. All built; unit tests pass and the release APK builds. **No request was
+sent to Gemini or Claude and nothing was played on a phone.**
+
+- **Where the summaries come from.** The reader's own key for Gemini (default, free tier,
+  `gemini-3.5-flash-lite`) or Claude (`claude-opus-5-5`, Sonnet and Haiku 5.5 offered), in
+  Settings → "Tóm tắt chương". The clients in `summary/TextModels.kt` are the TLDR app's
+  (`D:\work\tldr\summarizer`) cut down to "system + one user message in, streamed text out":
+  Claude through `anthropic-java` 3.6.0 (beta messages, effort LOW, server-side `fallbacks:
+  "default"` except on Haiku), Gemini through its REST stream with fallback models. Errors are
+  `SummaryException.Kind`s, turned into strings in `SummarySheet.kt`. Keys are in the `reader`
+  shared preferences, not encrypted (TLDR uses security-crypto; `allowBackup` is off here).
+- **Length.** `SummaryPlan`: a word is a run of letters, marks or digits, so one Vietnamese
+  syllable. Target = percent × chapter words, at least 40, at most the chapter; 5–60 % in steps
+  of 5, default 20. The prompt (Vietnamese, plain prose, no Markdown, names kept) states the
+  target and a ±20 % range. Models count loosely, so `ChapterSummarizer` asks once more for a
+  rewrite when the answer is outside the range and keeps whichever is closer. The sheet shows
+  the words and percent reached.
+- **Cache.** `books/<id>/summaries/<chapter>-<percent>.json` (`SummaryCache`), so it goes with the
+  book. `SummaryService` (on `ReaderApp.scope`) is the only way in: it reads the cache, and runs
+  at most one request per chapter and length, which the sheet and the player share; a request
+  goes on when the screen that asked closes.
+- **Reading screen.** Summary button in the top bar → `SummarySheet` (bottom sheet: slider,
+  streamed text, ◀ / Summarise / ▶, "Đọc chương này"). Chapter bar at the bottom of the page
+  while reading (shows with the top bar), ⏮ ⏭ in the book's player. Chapters without text are
+  skipped. All chapter moves go through `goChapter` in `ReaderScreen`.
+- **Summaries read aloud** (`playback/SummaryListening.kt`). Its own `ExoPlayer`; the book is
+  held (`Narration.hold`: paused, no render loop, so the voice engine is free) and its place
+  follows the summaries (`Narration.showChapter`). Two loops: one writes summaries up to
+  `WRITE_AHEAD` (2) chapters past the one heard, retrying passing failures 4 times
+  (8 s, 16 s, …); one speaks them up to `VOICE_AHEAD` (1) chapter ahead with the book's
+  `Renderer` (title as its own piece, then `Chunker.split` of the summary) into
+  `books/<id>/summaries/audio`, and queues the pieces back to back (media ids `chapter:piece`).
+  When nothing is left to play, a piece is handed over in hurried early parts
+  (`cacheDir/summary-parts`). `ReaderService` switches its `MediaSession` to this player while a
+  run is active and keeps the wake lock while summaries are still being written, so lock screen,
+  headset and notification control the summaries. Playing the book (`Narration.play` clears the
+  hold) stops the summaries; a chapter button while they play restarts them at that chapter.
+  The voice is resolved once per run: a voice change applies from the next run.
+- **Tests.** `ChapterSummaryTest` (7): word count incl. decomposed accents, targets and
+  clamping, prompt text, cleaning, the rewrite rule with a fake model. Nothing tests
+  `SummaryListening`, `SummaryService` or the clients against the real services.
+
 ## Fixes of 2026-11-15 (after the user's first tries), none confirmed by the user yet
 
 The user tried the phone app and the fine-tune tab and reported five things. All are changed in
@@ -98,6 +145,10 @@ order:
 4. Record a few sentences under Voices → "Recordings for fine-tuning on the PC", export the
    `.dtdata` (Downloads, then Drive) and add it in the PC's fine-tune tab.
 5. Language switch, light/dark, bookmarks, "Keep the voice ready while reading".
+6. Chapter summaries: add a Gemini key, summarise a chapter at 20 % and at 50 % (does the
+   length land within ±20 %?), the chapter buttons on the page and in the sheet, then "Nghe
+   tóm tắt từ chương này" with the screen off for three or four chapters: listen for gaps
+   between chapters, try the lock-screen buttons, and play the book afterwards.
 
 Measured on the phone so far: Nano makes speech at 1.8–2× listening speed in normal mode
 and 3–3.5× in fast mode. Before the first-sound changes the user heard a 1–2 s wait when
@@ -177,6 +228,9 @@ pressing play where nothing was ready; after them, not yet measured.
   top frequency, 2–6), `VieNeu` (model, samples), `ReaderService`, `AudioPolish`.
 - `data/`: `Library` (books, positions, bookmarks, imports), `PreparedAudio` (PC audio:
   sync files, zips, links, Drive folders), `ReaderSettings`.
+- `summary/`: `SummaryPlan` (length, prompts), `ChapterSummarizer` (+ `SummaryCache`),
+  `SummaryService`, `TextModels` (Claude, Gemini). The player is `playback/SummaryListening`,
+  the sheet `ui/SummarySheet`.
 - `text/`: `Chunker` (pieces; `calls` = model calls, growing when someone waits),
   `VietnameseText` / `VietnameseNumbers`, `PauseRules` / `PauseText`.
 - `voice/`: `ReaderVoices` (`print.f32` = 192 speaker floats then 50 × 256 style floats,
@@ -230,7 +284,7 @@ pressing play where nothing was ready; after them, not yet measured.
   a later part with the same index replaces an earlier one. Two books with the same title
   merge.
 - **Deleting a book** removes `books/<id>/` whole: text, place, bookmarks, generated audio,
-  PC audio. Voices, the model, voice samples and fine-tuning recordings stay; the
+  PC audio, chapter summaries and their audio. Voices, the model, voice samples and fine-tuning recordings stay; the
   first-sound scraps in `cacheDir/early-parts` go at the next playback.
 - **Drive folders** are listed from `https://drive.google.com/embeddedfolderview?id=<id>`
   (blocks `class="flip-entry"`, title in `flip-entry-title`, link `/file/d/<id>` or
@@ -309,4 +363,7 @@ pressing play where nothing was ready; after them, not yet measured.
 - R8 shrinking of the release: not tried.
 - `[n]` tags are still shown in the reader's text.
 - The notification text does not follow the in-app language.
+- Chapter summaries: keys are stored unencrypted; the summary audio in
+  `books/<id>/summaries/audio` is never cleaned except with the book; background music does
+  not play under the summaries; summaries are not highlighted while heard.
 - GitHub Actions results were not checked (no `gh` on this PC).

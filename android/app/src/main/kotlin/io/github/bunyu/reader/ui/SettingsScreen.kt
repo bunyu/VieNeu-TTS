@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import io.github.bunyu.reader.R
 import io.github.bunyu.reader.data.AppTheme
 import io.github.bunyu.reader.ReaderApp
+import io.github.bunyu.reader.summary.Provider
 import io.github.bunyu.reader.text.Dialect
 import io.github.bunyu.reader.vieneu.ReleaseFile
 import kotlinx.coroutines.Job
@@ -72,6 +73,7 @@ fun SettingsScreen(modifier: Modifier) {
                         androidx.compose.material3.FilterChip(selected = settings.appTheme == theme, label = { Text(stringResource(label)) }, onClick = { app.settings.update { it.copy(appTheme = theme) } })
                 }
             }
+            item { SummaryCard() }
             item { Text(stringResource(R.string.engines), style = MaterialTheme.typography.titleMedium) }
             item { EngineCard() }
             item {
@@ -184,4 +186,42 @@ private fun EngineCard() {
         text = { Text(stringResource(R.string.engine_delete_confirm)) },
         confirmButton = { TextButton({ confirmDelete = false; app.scope.launch { app.narration.stop(); vieneu.unload(delete = true) } }) { Text(stringResource(R.string.delete)) } },
         dismissButton = { TextButton({ confirmDelete = false }) { Text(stringResource(R.string.cancel)) } })
+}
+
+/** Which service writes chapter summaries, with the reader's own key for it. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun SummaryCard() {
+    val app = ReaderApp.get(LocalContext.current)
+    val settings by app.settings.flow.collectAsState()
+    val provider = settings.summaryProvider
+    val saved = if (provider == Provider.CLAUDE) settings.claudeKey else settings.geminiKey
+    var key by remember(provider, saved) { mutableStateOf(saved) }
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp)) {
+            Text(stringResource(R.string.summary_settings), style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.summary_settings_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(R.string.summary_provider), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (choice in Provider.entries)
+                    androidx.compose.material3.FilterChip(selected = provider == choice, label = { Text(choice.label) }, onClick = { app.settings.update { it.copy(summaryProvider = choice) } })
+            }
+            OutlinedTextField(key, { key = it.trim() }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                label = { Text(stringResource(R.string.summary_key)) },
+                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                supportingText = { Text(stringResource(if (provider == Provider.CLAUDE) R.string.summary_key_claude_hint else R.string.summary_key_gemini_hint)) })
+            TextButton(onClick = { app.settings.update { if (provider == Provider.CLAUDE) it.copy(claudeKey = key) else it.copy(geminiKey = key) } }, enabled = key != saved) {
+                Text(stringResource(R.string.save))
+            }
+            if (saved.isNotEmpty() && key == saved) Text(stringResource(R.string.summary_key_saved), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            Text(stringResource(R.string.summary_model), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
+            val model = settings.summaryModel()
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (choice in provider.models)
+                    androidx.compose.material3.FilterChip(selected = model == choice, label = { Text(choice) }, onClick = {
+                        app.settings.update { if (provider == Provider.CLAUDE) it.copy(claudeModel = choice) else it.copy(geminiModel = choice) }
+                    })
+            }
+        }
+    }
 }

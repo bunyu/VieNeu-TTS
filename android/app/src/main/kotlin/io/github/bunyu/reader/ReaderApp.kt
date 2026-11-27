@@ -23,7 +23,12 @@ class ReaderApp : Application() {
     /** The user's recordings kept with their text, for fine-tuning a voice on the PC. */
     val training by lazy { io.github.bunyu.reader.voice.TrainingTakes(File(filesDir, "training")) }
     val vieneu by lazy { VieNeu(this) }
-    val narration by lazy { Narration(this, library, settings, Renderer(vieneu, voices)) }
+    private val renderer by lazy { Renderer(vieneu, voices) }
+    val narration by lazy { Narration(this, library, settings, renderer) }
+    /** Chapter summaries: kept with each book, or written by the service the reader chose. */
+    val summaries by lazy { io.github.bunyu.reader.summary.SummaryService(io.github.bunyu.reader.summary.SummaryCache(library::summaryDir), settings, scope) }
+    /** Chapter summaries read aloud, one chapter after another. */
+    val summaryListening by lazy { io.github.bunyu.reader.playback.SummaryListening(this, library, settings, summaries, renderer, narration) }
 
     override fun onCreate() {
         super.onCreate()

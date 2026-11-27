@@ -62,13 +62,22 @@ class ReaderService : Service() {
         getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(CHANNEL, getString(R.string.notification_channel), NotificationManager.IMPORTANCE_LOW))
         scope.launch { narration.state.collect { update() } }
+        // While summaries are read aloud, the lock screen, headset and notification control them instead of the book.
+        val summaries = ReaderApp.get(this).summaryListening
+        scope.launch {
+            summaries.state.collect { s ->
+                val player = if (s.active) summaries.player else narration.player
+                if (session.player !== player) session.player = player
+                update()
+            }
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val narration = ReaderApp.get(this).narration
         when (intent?.action) {
-            ACTION_TOGGLE -> narration.toggle()
-            ACTION_STOP -> { narration.stop(); finish(); return START_NOT_STICKY }
+            ACTION_TOGGLE -> if (summaries().state.value.active) summaries().toggle() else narration.toggle()
+            ACTION_STOP -> { summaries().stop(); narration.stop(); finish(); return START_NOT_STICKY }
         }
         // Every start must reach startForeground promptly, even if it then steps down.
         goForeground()
@@ -76,9 +85,13 @@ class ReaderService : Service() {
         return START_NOT_STICKY
     }
 
+    private fun summaries() = ReaderApp.get(this).summaryListening
+
     private fun active(): Boolean {
         val s = ReaderApp.get(this).narration.state.value
-        return s.playing || s.preparingAll
+        val summary = summaries().state.value
+        // Summaries still being written or spoken keep the phone awake too, so the next one is ready in time.
+        return s.playing || s.preparingAll || summary.playing || (summary.active && (summary.writing != null || summary.waiting))
     }
 
     private fun goForeground() {
@@ -106,6 +119,8 @@ class ReaderService : Service() {
 
     @OptIn(UnstableApi::class)
     private fun notification(): Notification {
+        val summary = summaries().state.value
+        if (summary.active) return summaryNotification(summary)
         val s = ReaderApp.get(this).narration.state.value
         val text = when {
             s.error != null -> getString(R.string.status_problem)
@@ -117,6 +132,29 @@ class ReaderService : Service() {
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(s.title.ifEmpty { getString(R.string.app_name) })
+            .setContentText(text)
+            .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
+            .setDeleteIntent(action(ACTION_STOP))
+            .setOngoing(active())
+            .setOnlyAlertOnce(true)
+            .addAction(if (s.playing) R.drawable.ic_pause else R.drawable.ic_play, getString(if (s.playing) R.string.pause else R.string.play), action(ACTION_TOGGLE))
+            .addAction(R.drawable.ic_stop, getString(R.string.stop), action(ACTION_STOP))
+            .setStyle(MediaStyleNotificationHelper.MediaStyle(session).setShowActionsInCompactView(0, 1))
+            .build()
+    }
+
+    @OptIn(UnstableApi::class)
+    private fun summaryNotification(s: SummaryListenState): Notification {
+        val text = when {
+            s.voiceError != null || s.summaryError != null -> getString(R.string.status_problem)
+            s.waiting && s.writing == s.chapter -> getString(R.string.summary_listen_writing, s.chapter + 1)
+            s.waiting -> getString(R.string.status_waiting)
+            else -> getString(R.string.notification_summary, s.chapterTitle)
+        }
+        fun action(name: String) = PendingIntent.getService(this, name.hashCode(), Intent(this, ReaderService::class.java).setAction(name), PendingIntent.FLAG_IMMUTABLE)
+        return NotificationCompat.Builder(this, CHANNEL)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(s.bookTitle.ifEmpty { getString(R.string.app_name) })
             .setContentText(text)
             .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
             .setDeleteIntent(action(ACTION_STOP))
