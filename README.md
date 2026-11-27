@@ -83,6 +83,27 @@ Command-line form:
   stretches, clones each, has each read the same passage, and ranks them by how much they sound
   like the whole recording. Listen, pick one and save it.
 
+**Clone from the phone's recordings, without the app** (`apps/clone_voice.py`). Give it a
+`.dtdata` file exported by Doc truyen (see "Recordings for fine-tuning" in section 2), or any
+recording of one person. Close the Windows app first, then in the app's folder:
+
+```bat
+.venv\Scripts\python.exe -m apps.clone_voice "D:\audio\Mia.dtdata"
+.venv\Scripts\python.exe -m apps.clone_voice "D:\audio\recording.m4a" --name "Voice name"
+```
+
+- **What it makes:** the v3 Turbo voice, saved like a voice of the cloning tab, so it is in every
+  voice list the next time the app starts; and the v3 Nano voice, as `<name>.dtvoice` in
+  `Music\Doc truyen - giong` for the phone (Voices → From a file) and in the Windows app's list
+  for the Nano model.
+- **How it chooses:** it tries up to six 8-second stretches, with and without noise removal, and
+  keeps the clone most like all the recordings together. It prints that likeness (1 = the same
+  voice) and saves `<name> - Turbo.wav` and `<name> - Nano.wav` beside the `.dtvoice` to listen to.
+- **Several voices at once:** give several files, with one `--name` per file in the same order.
+- **When to use it:** a clone needs only a few seconds, so it works where fine-tuning does not
+  (fewer than 20 recorded sentences). Children's voices clone less closely than adults' (about
+  0.6–0.8 against 0.9 for an adult voice); fine-tuning from 40 sentences or more is closer.
+
 **Use a PC voice on the phone** ("📱 Dùng giọng trên app điện thoại", in the cloning tab). See
 [section 3](#3-moving-voices-and-audio-from-the-pc-to-the-phone).
 
@@ -120,7 +141,9 @@ recordings, and gets much closer to the quality of the built-in voices. It runs 
    - Aim for **100–300 sentences** (10–30 minutes), each 3–15 seconds, in a quiet room with the
      same microphone, read the way you want books read. You can stop and continue another day.
    - The recordings are kept in `finetune\dataset\<voice name>\`.
-2. **Close the app**: the card cannot hold the app and the training together.
+2. **Close the app**: the card cannot hold the app and the training together. The app has no
+   "train" button for this reason; after recording or importing it only shows the command below.
+   Training needs at least 20 sentences.
 3. **Train.** In the app's folder, run:
 
    ```bat
@@ -279,6 +302,7 @@ the PC downloads the phone's Nano model (about 380 MB, kept in `.hf-home\phone-n
 | `apps/voice_lab.py` | Compare clones from one long recording |
 | `apps/finetune_studio.py` | Record a fine-tuning dataset; the training runner |
 | `apps/phone_voice.py` | Make `.dtvoice` files for the phone |
+| `apps/clone_voice.py` | Clone a voice from a `.dtdata` file or a recording, for Turbo and Nano (command line) |
 | `android/` | The Doc truyen app (Kotlin, Compose, ONNX Runtime, Rust phonemiser) |
 | `finetune/` | LoRA fine-tuning scripts (from upstream, with a fix for small cards) |
 | `src/vieneu/` | The upstream SDK the Windows app uses |

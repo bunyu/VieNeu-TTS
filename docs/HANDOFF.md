@@ -66,6 +66,25 @@ sent to Gemini or Claude and nothing was played on a phone.**
   clamping, prompt text, cleaning, the rewrite rule with a fake model. Nothing tests
   `SummaryListening`, `SummaryService` or the clients against the real services.
 
+## Added later on 2026-11-15: clones from `.dtdata`, and the children's podcast
+
+- **`apps/clone_voice.py`** (command line, app closed): reads a `.dtdata` or an audio file, joins the
+  takes, ranks up to six 8-second stretches with `voice_lab.compare` (with and without denoise),
+  saves the best as a Turbo user voice (`~/.vieneu/user_voices_v3_turbo.json`), then enrols Nano
+  three ways (real clip raw, real clip denoised, the Turbo clone's reading), keeps the one whose
+  check line scores highest, and writes `<name>.dtvoice` plus an entry in
+  `~/.vieneu/user_voices_v3_nano.json`. `phone_voice.export` was split into `enrol`, `read_check`
+  and `pack` for this; `tests/test_phone_voice.py` still passes. No test of its own.
+- Run for the user's children: `Mia` (12 sentences, Turbo 0.77, Nano 0.60) and `Phúc-Anh` (an
+  11 s `.m4a`, Turbo 0.78, Nano 0.75). The user also saved a voice `De` in the app. Not listened
+  to by Claude; the Nano voices were not tried on the phone.
+- **The podcast lives outside this repository, in `D:\work\kids-facts`** (its `README.md` explains
+  it): ten two-to-three-minute question lessons for the children, as dialogues between `Papa` (the
+  fine-tuned model `phuc`) and two children's voices, built into opus files with `.sync.json` for
+  Doc truyen. Not yet imported on the phone.
+- The user asked for a fine-tune button after importing a `.dtdata`; there is none by design (6 GB
+  card). Explained, not built.
+
 ## Fixes of 2026-11-15 (after the user's first tries), none confirmed by the user yet
 
 The user tried the phone app and the fine-tune tab and reported five things. All are changed in

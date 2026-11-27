@@ -114,16 +114,35 @@ def export(tts, voice_id: Optional[str], name: str, out_dir, *, description: str
     report("Model điện thoại đang học giọng…")
     nano = nano or load_nano(report)
     # The speech is clean, so the denoiser would only colour it.
-    speaker, style = nano.prepare_reference(str(source), denoise=False)
+    speaker, style = enrol(nano, source, denoise=False)
+    report("Đọc thử bằng giọng trên điện thoại…")
+    sample = work / "sample.wav"
+    read_check(nano, speaker, style, sample)
+    target = pack(name, speaker, style, sample, out, description)
+    return {"file": str(target), "sample": str(sample), "source": str(source)}
+
+
+def enrol(nano, audio, denoise: bool) -> tuple:
+    """Nano's (speaker [192], style [50, 256]) for a recording."""
+    speaker, style = nano.prepare_reference(str(audio), denoise=denoise)
     speaker = np.asarray(speaker, np.float32).reshape(-1)
     style = np.asarray(style, np.float32)
     if speaker.shape != (192,) or style.shape != (50, 256):
         raise RuntimeError(f"Kết quả không đúng dạng ({speaker.shape}, {style.shape}).")
-    report("Đọc thử bằng giọng trên điện thoại…")
+    return speaker, style
+
+
+def read_check(nano, speaker, style, target) -> None:
+    """Nano reading the check line with this voice, as the phone will, written to ``target`` (24 kHz wav)."""
     from vieneu_utils.phonemize_text import phonemize_text_with_emotions
     check = np.asarray(nano.infer(phonemize_text_with_emotions(CHECK), speaker, style, steps=16, cfg=3.0, seed=0), dtype=np.float32).reshape(-1)
-    sample = work / "sample.wav"
-    sf.write(str(sample), check, 24000, subtype="PCM_16")
+    sf.write(str(target), check, 24000, subtype="PCM_16")
+
+
+def pack(name: str, speaker, style, sample, out_dir, description: str = "") -> Path:
+    """Write ``<name>.dtvoice`` (the voice and its sample) into ``out_dir``."""
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
     data = {"format": "doc-truyen-voice", "version": 1, "name": name, "description": description.strip(),
             "release": release()["id"], "speaker": [round(float(x), 6) for x in speaker],
             "style": [[round(float(x), 5) for x in row] for row in style]}
@@ -131,7 +150,7 @@ def export(tts, voice_id: Optional[str], name: str, out_dir, *, description: str
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("voice.json", json.dumps(data, ensure_ascii=False))
         z.write(sample, "sample.wav")
-    return {"file": str(target), "sample": str(sample), "source": str(source)}
+    return target
 
 
 PHONE_VOICES = Path.home() / "Music" / "Doc truyen - giong"
